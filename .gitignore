@@ -1,0 +1,13 @@
+data/BindingNetv2_High_subset.tar.gz
+data/ChEMBL_molecules.smi
+data/ChEMBL_sm_molecules/
+data/Index_for_BindingNetv1_and_BindingNetv2.csv
+data/bdn_v2/
+data/high_subset_fragments.smi
+data/ligand_fragmentation.py
+data/small_frag/
+data/test_python_script/
+data/test_python_script_name2id.pt
+data/test_python_script_processed.lmdb
+data/test_python_script_processed.lmdb-lock
+logs/
