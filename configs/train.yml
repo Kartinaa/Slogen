@@ -28,7 +28,7 @@ train:
   seed: 2021
   use_apex: False
   batch_size: 2
-  num_workers: 2s
+  num_workers: 2
   pin_memory: True
   max_iters: 50000
   val_freq: 500
@@ -66,5 +66,5 @@ train:
 
 dataset:
   name: pl
-  path: ./data/test_python_script
-  # split: ./data/split_by_name.pt
+  path: ./data/small_frag/high
+  split: ./data/split_by_name_small_frag_10_50cluster.pt

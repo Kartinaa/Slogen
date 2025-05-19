@@ -6,6 +6,7 @@ from torch.utils.data import Dataset
 from tqdm.auto import tqdm
 from rdkit import Chem
 from rdkit.Chem import AllChem
+from rdkit.Chem.rdFingerprintGenerator import GetMorganGenerator
 import numpy as np
 from rdkit import DataStructs
 
@@ -140,10 +141,11 @@ class PocketLigandPairDataset(Dataset):
         data = pickle.loads(self.db.begin().get(key))
         data.id = idx
         output_sdf = data.generate_frag_filename
-        fingerprint_256 = sdf_to_morgan_fingerprint(output_sdf, radius=2, nBits=256)
+        fingerprint_2048 = sdf_to_morgan_fingerprint(output_sdf, radius=2, nBits=2048)
         assert data.protein_pos.size(0) > 0
         if self.transform is not None:
             data = self.transform(data)
+            
         ### Create a index indicating the dummy atom index in combined graph.
         dummy_idx = torch.nonzero(data.ligand_dummy_label).view(-1)[0].item()
         data.idx_dummy_in_compose = torch.tensor(dummy_idx, dtype=torch.long)
@@ -171,9 +173,9 @@ class PocketLigandPairDataset(Dataset):
             if hasattr(data, attr):
                 delattr(data, attr)
                 
-        return data, fingerprint_256
-
-def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=256):
+        return data, fingerprint_2048
+    
+def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=2048):
     # Load molecules from the SDF file
     suppl = Chem.SDMolSupplier(sdf_file)
     # Use the first molecule in the file (adjust as needed)
@@ -182,13 +184,14 @@ def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=256):
         raise ValueError(f"Could not read a molecule from {sdf_file}")
     
     # Generate the Morgan fingerprint with specified radius and bit size
-    fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=nBits)
+    generator = GetMorganGenerator(radius=radius, fpSize=nBits)
+    fp = generator.GetFingerprint(mol)
     arr = np.zeros((nBits,), dtype=int)
     DataStructs.ConvertToNumpyArray(fp, arr)
 
     # Now convert to a torch tensor.
     tensor_fp = torch.tensor(arr, dtype=torch.float)
-    return tensor_fp    
+    return tensor_fp  
 
 if __name__ == '__main__':
     import argparse

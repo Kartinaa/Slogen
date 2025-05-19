@@ -74,27 +74,31 @@ if __name__ == '__main__':
 
     # Datasets and loaders
     logger.info('Loading dataset...')
-    dataset = get_dataset(
+    dataset, subsets = get_dataset(
         config.dataset,
         transform=transform,
     )
-    train_size = int(0.8 * len(dataset))
-    val_size = len(dataset) - train_size
-    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
+    train_dataset, val_dataset = subsets['train'], subsets['test']
+        
+    # train_size = int(0.8 * len(dataset))
+    # val_size = len(dataset) - train_size
+    # train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
     logger.info(f"Train size: {len(train_dataset)}")
     logger.info(f"Val size: {len(val_dataset)}")
-    ### Haven't incoporate data spliting yet
     follow_batch = []
+    
     collate_exclude_keys = ['ligand_nbh_list']
-    train_iterator = inf_iterator(DataLoader(
+    train_loader = DataLoader(
         train_dataset, 
-        batch_size = config.train.batch_size, 
-        shuffle = True,
-        num_workers = config.train.num_workers,
-        pin_memory = config.train.pin_memory,
-        follow_batch = follow_batch,
-        exclude_keys = collate_exclude_keys,
-    ))
+        batch_size=config.train.batch_size, 
+        shuffle=True,
+        num_workers=config.train.num_workers,
+        pin_memory=config.train.pin_memory,
+        follow_batch=follow_batch,
+        exclude_keys=collate_exclude_keys,
+    )
+    train_iterator = inf_iterator(train_loader)
+    
     val_loader = DataLoader(val_dataset, config.train.batch_size, shuffle=False, follow_batch=follow_batch, exclude_keys = collate_exclude_keys,)
 
     # Model
