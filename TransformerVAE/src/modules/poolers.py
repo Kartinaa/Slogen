@@ -1,6 +1,14 @@
 import torch
 import torch.nn as nn
 
+###
+# Those poolers are used to reduce the `length` dimension, converting
+# variable-length sequences into fixed-length representations while preserving 
+# the batch and feature information. 
+
+# padding_mask is used to make samples in each batch have the same length.
+###
+
 class MeanPooler(nn.Module):
     def __init__(self):
         super().__init__()
@@ -12,7 +20,8 @@ class MeanPooler(nn.Module):
         padding_mask: torch.tensor of torch.bool [length, batch_size]
             Pisitions where padding_mask is True is regarded as pad_token and ignored.
         """
-        padding_mask = ~padding_mask.unsqueeze(-1)
+        ### Convert True to False and vice versa.
+        padding_mask = ~padding_mask.unsqueeze(-1) # [length, batch_size, 1], boardcast to [length, batch_size, feature_size]
         return torch.sum(input*padding_mask, dim=0)/torch.sum(padding_mask, dim=0)
 
 class StartPooler(nn.Module):
@@ -29,6 +38,9 @@ class MaxPooler(nn.Module):
         return torch.max(masked_max_input, dim=0)[0]
 
 class MeanStartMaxPooler(nn.Module):
+    '''
+    Combine mean, start, and max pooling
+    '''
     def __init__(self):
         super().__init__()
     def forward(self, input: torch.Tensor, padding_mask: torch.Tensor):
@@ -40,6 +52,9 @@ class MeanStartMaxPooler(nn.Module):
             torch.max(masked_max_input, dim=0)[0]], dim=-1)
     
 class MeanStartEndMaxPooler(nn.Module):
+    '''
+    Combine mean, start, end, and max pooling
+    '''
     def __init__(self):
         super().__init__()
     def forward(self, input: torch.Tensor, padding_mask: torch.Tensor, end_mask: torch.Tensor):
@@ -54,6 +69,9 @@ class MeanStartEndMaxPooler(nn.Module):
             torch.max(masked_max_input, dim=0)[0]], dim=-1)
     
 class MeanStdStartEndMaxMinPooler(nn.Module):
+    '''
+    Combine mean, std, start, end, and max pooling
+    '''
     def forward(self, input: torch.Tensor, padding_mask: torch.Tensor, end_mask: torch.Tensor):
         padding_mask = padding_mask.unsqueeze(-1)
         masked_max_input = input.masked_fill(padding_mask, -torch.inf)
@@ -71,6 +89,9 @@ class MeanStdStartEndMaxMinPooler(nn.Module):
             torch.min(masked_min_input, dim=0)[0]], dim=-1)
 
 class NoAffinePooler(nn.Module):
+    '''
+    NoAffine refers to the layer normalization being used without learnable parameters..
+    '''
     def __init__(self, input_size):
         super().__init__()
         self.mean_norm = nn.LayerNorm(input_size[-1], elementwise_affine=False)

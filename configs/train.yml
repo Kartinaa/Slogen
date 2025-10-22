@@ -27,11 +27,11 @@ model:
 train:
   seed: 2021
   use_apex: False
-  batch_size: 2
-  num_workers: 2
+  batch_size: 20
+  num_workers: 20
   pin_memory: True
-  max_iters: 50000
-  val_freq: 500
+  max_iters: 900000
+  val_freq: 400
   pos_noise_std: 0.1
   max_grad_norm: 100.0
   optimizer:
@@ -67,4 +67,4 @@ train:
 dataset:
   name: pl
   path: ./data/small_frag/high
-  split: ./data/split_by_name_small_frag_10_50cluster.pt
+  split: ./data/split_by_name_small_frag_10_1000cluster_no5971.pt

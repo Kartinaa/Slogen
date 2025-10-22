@@ -8,9 +8,24 @@ from ..models import function_name2func, function_config2func, \
 
 # sequence modules
 class TeacherForcer(nn.Module):
+    '''
+    Teacher Forcing is a technique used in sequence-to-sequence models to 
+    guide and accelerate the learning process of a model. It involves feeding the correct 
+    output (target) sequence to the model during training, rather than using 
+    the model's own predictions as input.
+    
+    Example:
+    inputs  = "HELL"   # Using input_slices
+    targets = "ELLO"   # Using target_slices
+    # During training, for each position:
+        Position 1: Input "H" → Should predict "E"
+        Position 2: Input "E" → Should predict "L"
+        Position 3: Input "L" → Should predict "L"
+        Position 4: Input "L" → Should predict "O"
+    '''
     def __init__(self, length_dim):
         super().__init__()
-        self.length_dim = length_dim
+        self.length_dim = length_dim # The dimension that represents the length of the sequence.
         self.input_slices = [slice(None)]*length_dim+[slice(None, -1)]
         self.target_slices = [slice(None)]*length_dim+[slice(1, None)]
     def forward(self, input, return_len=False):
@@ -31,11 +46,19 @@ class TeacherForcer(nn.Module):
         return return_
 
 class MaskMaker(nn.Module):
+    '''
+    Create masks from padding/masking tokens.
+    
+    The mask is used to:
+        1. Ignore padding tokens in attention calculations.
+        2. Prevent the model from attending to padding tokens.
+        3. Compute correct loss by masking out padding predictions.
+    '''
     def __init__(self, mask_token, dtype='bool', direction='equal'):
         super().__init__()
-        self.mask_token = mask_token
-        self.dtype = dtype
-        self.direction = direction
+        self.mask_token = mask_token # The token that represents padding/masking
+        self.dtype = dtype # Output mask type ('bool' or 'int')
+        self.direction = direction # Comparison direction ('equal' or 'not equal')
     def forward(self, input: torch.Tensor):
         """
         Parameters
@@ -58,6 +81,13 @@ class MaskMaker(nn.Module):
 
 class SelfAttentionLayer(nn.TransformerEncoderLayer):
     def __init__(self, d_model, activation, d_ff_factor=None, dim_feedforward=None, norm_first=True, **kwargs):
+        '''
+        d_model: The dimension of the input features/embeddings.
+        activation: The activation function to use.
+        d_ff_factor: Factor to multiply with d_model to get feedforward network size
+        dim_feedforward: Direct specification of feedforward network size
+        norm_first: Whether to apply layer normalization before attention (Pre-LN) or after (Post-LN)
+        '''
         if (dim_feedforward is None) == (d_ff_factor is None):
             raise ValueError(f"Please specify either 'dim_feedforward'({dim_feedforward})"
                 +f" XOR 'd_ff_factor'({d_ff_factor})")
@@ -68,6 +98,9 @@ class SelfAttentionLayer(nn.TransformerEncoderLayer):
 
 def get_posenc(length: int, emb_size: int) -> torch.Tensor:
     """
+    Create sinusoidal positional encodings used in transformers. 
+    The positional encodings have the same dimension as the input embeddings, allowing
+    for incoporating of positional information into the input embeddings.
     Returns
     -------
     pe: torch.tensor(float)[length, 1(batch_size dim), emb_size]
@@ -84,6 +117,14 @@ def get_posenc(length: int, emb_size: int) -> torch.Tensor:
 
 def load_pe_pre_hook_load(model, state_dict, prefix, local_metadata, strict,
         missing_keys, upexpected_keys, error_msgs):
+    '''
+    state_dict: A state_dict (state dictionary) in PyTorch 
+    is a Python dictionary that stores all the parameters (weights and biases) of a model.
+    
+    A hook is a function that can be attached to a module or tensor 
+    to modify or monitor its behavior during the forward/backward pass or during 
+    other operations like loading state dictionaries.
+    '''
     if prefix+"pe" in state_dict:
         model.register_buffer('pe', state_dict[prefix+"pe"])
     else:
@@ -109,8 +150,8 @@ class PositionalEmbedding(nn.Module):
         self.factorize = factorize
         if self.factorize:
             self.factor = math.sqrt(self.emb_size)
-        self.dropout = nn.Dropout(p=dropout)
-        pe = get_posenc(max_len, self.emb_size)
+        self.dropout = nn.Dropout(p=dropout) # During training, randomly zeroes out some elements of the input tensor with probability p
+        pe = get_posenc(max_len, self.emb_size) # Pre-calculate pe.
         self.register_buffer('pe', pe)
         self._register_load_state_dict_pre_hook(load_pe_pre_hook_load, with_module=True)
     
@@ -127,9 +168,9 @@ class PositionalEmbedding(nn.Module):
         -------
         output(torch.float)[length, batch_size, embedding_dim]: 
         """
-        input = self.embedding(input.transpose(0, 1).contiguous())
+        input = self.embedding(input.transpose(0, 1).contiguous()) ### Embed the input tokens into a dense vector space.
         length = input.shape[0]
-        if length > self.max_len:
+        if length > self.max_len: # max_len is the maximum length of the input.
             print("[WARNING] overflow in Positional embedding. PE is extended.")
             pe = get_posenc(length=length, emb_size=self.emb_size).to(self.pe.device)
             self.register_buffer('pe', pe)
@@ -187,6 +228,7 @@ class TransformerEncoder(nn.Module):
 class LatentSequenceDecoder(nn.Module):
     def forward(self, mode='forced', *args, **kwargs):
         """
+        This method is used to forward the model in different modes, which gives a unified interface for different operations.
         Parameters
         ----------
         mode: str
@@ -258,6 +300,7 @@ class AttentionDecoder(LatentSequenceDecoder):
  
     def prepare_cell_forward(self, latent: torch.Tensor):
         """
+        Create empty state for decoding.
         Parameters
         ----------
         latent: torch.tensor(float)[batch_size, d_model]
@@ -292,10 +335,11 @@ class AttentionDecoder(LatentSequenceDecoder):
 
     def forced(self, tgt, latent):
         """
+        Full-sequence training pass.
         Parameters
         ----------
         tgt: (float)[max_len, batch_size, d_model]
-        latent (float)[batch_size, d_model]
+        latent (float)[batch_size, d_model] # This is from Encoder.
 
         Returns
         -------
@@ -309,6 +353,7 @@ class AttentionDecoder(LatentSequenceDecoder):
 
     def cell_forward(self, tgt, latent, state, position):
         """
+        Token-by-token decoding.
         Parameters
         ----------
         tgt: (float)[1, batch_size, d_model]
@@ -444,6 +489,9 @@ class GreedyDecoder(nn.Module):
         return outs[:,:,0].transpose(0, 1).contiguous()
 
     def force(self, proba, add_start_token=False):
+        '''
+        Teacher forcing decoding.
+        '''
         force = torch.argmax(proba, dim=-1)
         if add_start_token:
             batch_size, length = force.shape

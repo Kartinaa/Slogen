@@ -46,7 +46,7 @@ variables:
     type: int
     default: 8
   $pad_token: 0
-  $voc_size: 45
+  $voc_size: 46
   
 result_dir:
   dirname: ./featurization/results/$name
@@ -119,6 +119,18 @@ model:
         size: $lsize
         init:
           bias: zero
+    # Add new module for var
+    latent2var:
+      type: Tunnel
+      input_size: [batch_size, $pooled_size]
+      layers:
+      - type: linear
+        size: $lsize
+        init:
+          bias: zero
+      - type: function
+        function:
+          type: softplus
 processes:
 - module: masker
   input: input
@@ -142,7 +154,13 @@ processes:
 - module: latent2mu
   input: latent_base
   output: mu
+- module: latent2var
+  input: latent_base
+  output: var
 accumulators:
-  feature:
+  mu_feature:
     type: numpy
     input: mu
+  var_feature:
+    type: numpy
+    input: var

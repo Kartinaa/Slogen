@@ -19,6 +19,7 @@ def repeat_batch(batch: Batch, num_repeat) -> Batch:
 
 
 def inf_iterator(iterable):
+    """Create an infinite iterator that restarts when exhausted"""
     iterator = iterable.__iter__()
     while True:
         try:
@@ -28,18 +29,20 @@ def inf_iterator(iterable):
 
 
 def get_optimizer(cfg, model):
+    """Initialize optimizer based on configuration"""
     if cfg.type == 'adam':
         return torch.optim.Adam(
             model.parameters(),
             lr=cfg.lr,
             weight_decay=cfg.weight_decay,
-            betas=(cfg.beta1, cfg.beta2, )
+            betas=(cfg.beta1, cfg.beta2,)
         )
     else:
         raise NotImplementedError('Optimizer not supported: %s' % cfg.type)
 
 
 def get_scheduler(cfg, optimizer):
+    """Initialize learning rate scheduler based on configuration"""
     if cfg.type == 'plateau':
         return torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer,

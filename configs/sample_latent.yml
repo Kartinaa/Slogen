@@ -1,0 +1,6 @@
+
+model:
+    checkpoint: ./ckpt/train_1000_2025_06_29__20_16_35/2340000.pt
+
+sample:
+  seed: 2025

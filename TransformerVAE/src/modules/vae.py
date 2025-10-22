@@ -2,6 +2,9 @@ import torch
 import torch.nn as nn
 
 class VAE(nn.Module):
+    '''
+    A class to handle reparameterization trick for VAE
+    '''
     name = 'vae'
     def __init__(self, var_coef=1.0, eval_vae=False):
         """
@@ -34,6 +37,9 @@ class VAE(nn.Module):
                 latent = mu
             return latent
 class MinusD_KLLoss(nn.Module):
+    '''
+    A class to handle minus KL divergence loss for VAE
+    '''
     def __init__(self):
         super().__init__()
     def forward(self, mu, var):

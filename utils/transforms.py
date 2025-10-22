@@ -13,7 +13,7 @@ import torch.nn.functional as F
 import numpy as np
 from torch_geometric.nn.pool import knn_graph
 from torch_geometric.transforms import Compose
-from torch_geometric.utils.subgraph import subgraph
+from torch_geometric.utils import subgraph
 from torch_geometric.nn import knn, radius
 from torch_geometric.utils.num_nodes import maybe_num_nodes
 from torch_scatter import scatter_add
@@ -64,6 +64,9 @@ class RefineData(object):
             # data.ligand_atom_feature = data.ligand_atom_feature[not_H_ligand]
             data.ligand_element = data.ligand_element[not_H_ligand]
             data.ligand_pos = data.ligand_pos[not_H_ligand]
+            # dummy_label
+            if hasattr(data, "ligand_dummy_label"):
+                data.ligand_dummy_label = data.ligand_dummy_label[not_H_ligand]
             # nbh
             ### Return the indices of the non-zero elements of the input tensor.
             index_atom_H = torch.nonzero(is_H_ligand)[:, 0]
@@ -128,8 +131,8 @@ class FeaturizeLigandAtom(object):
     def __init__(self):
         super().__init__()
         # self.atomic_numbers = torch.LongTensor([1,6,7,8,9,15,16,17])  # H C N O F P S Cl
-        self.atomic_numbers = torch.LongTensor([6,7,8,9,15,16,17])  # C N O F P S Cl
-        assert len(self.atomic_numbers) == 7, NotImplementedError('fix the staticmethod: chagne_bond')
+        self.atomic_numbers = torch.LongTensor([6,7,8,9,15,16,17,35,53])  # C N O F P S Cl Br I
+        assert len(self.atomic_numbers) == 9, NotImplementedError('fix the staticmethod: chagne_bond')
 
     # @property
     # def num_properties(self):

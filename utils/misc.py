@@ -10,21 +10,15 @@ from logging import Logger
 from tqdm.auto import tqdm
 
 
-class BlackHole(object):
-    def __setattr__(self, name, value):
-        pass
-    def __call__(self, *args, **kwargs):
-        return self
-    def __getattr__(self, name):
-        return self
-
 
 def load_config(path):
+    """Load configuration from YAML file"""
     with open(path, 'r') as f:
         return EasyDict(yaml.safe_load(f))
 
 
 def get_logger(name, log_dir=None):
+    """Set up logger with console and file handlers"""
     logger = logging.getLogger(name)
     logger.setLevel(logging.DEBUG)
     formatter = logging.Formatter('[%(asctime)s::%(name)s::%(levelname)s] %(message)s')
@@ -44,6 +38,7 @@ def get_logger(name, log_dir=None):
 
 
 def get_new_log_dir(root='./logs', prefix='', tag=''):
+    """Create and return a new logging directory with timestamp"""
     fn = time.strftime('%Y_%m_%d__%H_%M_%S', time.localtime())
     if prefix != '':
         fn = prefix + '_' + fn
@@ -55,6 +50,7 @@ def get_new_log_dir(root='./logs', prefix='', tag=''):
 
 
 def seed_all(seed):
+    """Set random seeds for reproducibility"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     random.seed(seed)

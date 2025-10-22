@@ -327,7 +327,7 @@ def parse_sdf_file(path, dummy_symbol="R"):
         1: BOND_TYPES[BondType.SINGLE],
         2: BOND_TYPES[BondType.DOUBLE],
         3: BOND_TYPES[BondType.TRIPLE],
-        # 4: BOND_TYPES[BondType.AROMATIC], ### sdf from rdkit typically does not have this.
+        # 4: BOND_TYPES[BondType.AROMATIC], ### sdf from rdkit typically does not have this because of how it read .sdf.
     }
     
     bond_lines = sdf_lines[4+num_atoms:4+num_atoms+num_bonds]

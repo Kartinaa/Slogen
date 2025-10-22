@@ -6,17 +6,18 @@ from torch.utils.data import Dataset
 from tqdm.auto import tqdm
 from rdkit import Chem
 from rdkit.Chem import AllChem
-from rdkit.Chem.rdFingerprintGenerator import GetMorganGenerator
 import numpy as np
 from rdkit import DataStructs
 
 from ..protein_ligand import PDBProtein, parse_sdf_file
 from ..data import ProteinLigandData, torchify_dict
+from TransformerVAE.encode_smiles import SMILESEncoder
+from TransformerVAE.sdf_to_tokens import sdf_to_tokens
 
 
 class PocketLigandPairDataset(Dataset):
 
-    def __init__(self, raw_path, transform=None):
+    def __init__(self, raw_path, transform=None, vocab_path='TransformerVAE/data/smiles_vocs.txt'):
         super().__init__()
         self.raw_path = raw_path.rstrip('/')
         self.index_path = os.path.join(self.raw_path, 'index.pkl')
@@ -24,8 +25,11 @@ class PocketLigandPairDataset(Dataset):
         self.name2id_path = os.path.join(os.path.dirname(self.raw_path), os.path.basename(self.raw_path) + '_name2id.pt')
         self.transform = transform
         self.db = None
-
         self.keys = None
+        self.vocab_path = vocab_path
+        
+        # Initialize the SMILES encoder once
+        self.smiles_encoder = SMILESEncoder()
 
         if not (os.path.exists(self.processed_path) and os.path.exists(self.name2id_path)):
             self._process()
@@ -54,9 +58,10 @@ class PocketLigandPairDataset(Dataset):
             self.keys = list(txn.cursor().iternext(values=False))
 
     def _close_db(self):
-        self.db.close()
-        self.db = None
-        self.keys = None
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+            self.keys = None
         
     def _process(self):
         '''
@@ -97,9 +102,9 @@ class PocketLigandPairDataset(Dataset):
                         ligand_dict=torchify_dict(ligand_dict),
                     )
                     ### Set the protein and ligand filenames.
-                    data.protein_filename = pocket_fn
-                    data.training_frag_filename = training_frag_fn
-                    data.generate_frag_filename = generate_frag_fn
+                    data.protein_filename = os.path.join(self.raw_path, pocket_fn)
+                    data.training_frag_filename = os.path.join(self.raw_path, training_frag_fn)
+                    data.generate_frag_filename = os.path.join(self.raw_path, generate_frag_fn)
                     ### Store data and paired it with the index.
                     txn.put(
                         key = str(i).encode(),
@@ -119,7 +124,7 @@ class PocketLigandPairDataset(Dataset):
         name2id = {}
         for i in tqdm(range(self.__len__()), 'Indexing'):
             try:
-                data, fingerprint_256 = self.__getitem__(i)
+                data, _, _ = self.__getitem__(i)  # We don't need the (mu, var) here
             except AssertionError as e:
                 print(i, e)
                 continue
@@ -141,16 +146,35 @@ class PocketLigandPairDataset(Dataset):
         data = pickle.loads(self.db.begin().get(key))
         data.id = idx
         output_sdf = data.generate_frag_filename
-        fingerprint_2048 = sdf_to_morgan_fingerprint(output_sdf, radius=2, nBits=2048)
+        
+        try:
+            # Convert SDF to tokens and then encode using SMILESEncoder
+            tokens = sdf_to_tokens(output_sdf, self.vocab_path)
+            mu, var = self.smiles_encoder.encode_smiles(tokens)
+            
+            # Ensure mu and var are numpy arrays
+            if not isinstance(mu, np.ndarray):
+                mu = np.array(mu)
+            if not isinstance(var, np.ndarray):
+                var = np.array(var)
+                
+            # Convert numpy arrays to PyTorch tensors
+            mu = torch.from_numpy(mu).float()
+            var = torch.from_numpy(var).float()
+        except Exception as e:
+            print(f"Error processing file {output_sdf}: {str(e)}")
+            # Return zero tensors of appropriate shape if encoding fails
+            mu = torch.zeros(512, dtype=torch.float)  # Adjust size as needed
+            var = torch.ones(512, dtype=torch.float)  # Adjust size as needed
+        
         assert data.protein_pos.size(0) > 0
         if self.transform is not None:
             data = self.transform(data)
-            
         ### Create a index indicating the dummy atom index in combined graph.
         dummy_idx = torch.nonzero(data.ligand_dummy_label).view(-1)[0].item()
         data.idx_dummy_in_compose = torch.tensor(dummy_idx, dtype=torch.long)
         
-        # Remove unnecessary attributes for training process for memory efficiency.
+        # Remove unnecessary attributes for memory efficiency
         unnecessary_attrs = [
             'protein_element', 
             'protein_pos',
@@ -173,9 +197,15 @@ class PocketLigandPairDataset(Dataset):
             if hasattr(data, attr):
                 delattr(data, attr)
                 
-        return data, fingerprint_2048
-    
-def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=2048):
+        return data, mu, var
+
+    def __del__(self):
+        """Cleanup resources"""
+        self._close_db()
+        if hasattr(self, 'smiles_encoder'):
+            del self.smiles_encoder
+
+def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=256):
     # Load molecules from the SDF file
     suppl = Chem.SDMolSupplier(sdf_file)
     # Use the first molecule in the file (adjust as needed)
@@ -184,14 +214,13 @@ def sdf_to_morgan_fingerprint(sdf_file, radius=2, nBits=2048):
         raise ValueError(f"Could not read a molecule from {sdf_file}")
     
     # Generate the Morgan fingerprint with specified radius and bit size
-    generator = GetMorganGenerator(radius=radius, fpSize=nBits)
-    fp = generator.GetFingerprint(mol)
+    fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=nBits)
     arr = np.zeros((nBits,), dtype=int)
     DataStructs.ConvertToNumpyArray(fp, arr)
 
     # Now convert to a torch tensor.
     tensor_fp = torch.tensor(arr, dtype=torch.float)
-    return tensor_fp  
+    return tensor_fp    
 
 if __name__ == '__main__':
     import argparse

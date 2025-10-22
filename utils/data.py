@@ -30,7 +30,11 @@ class ProteinLigandData(Data):
                 instance['ligand_' + key] = item
 
         ### Create a special dictionary of dictionary attribute `ligand_nbh_list` to store the neighbor list of each ligand atom.
-        instance['ligand_nbh_list'] = {i.item():[j.item() for k, j in enumerate(instance.ligand_bond_index[1]) if instance.ligand_bond_index[0, k].item() == i] for i in instance.ligand_bond_index[0]}
+        instance['ligand_nbh_list'] = {
+            i.item(): [j.item() for k, j in enumerate(instance.ligand_bond_index[1]) 
+                      if instance.ligand_bond_index[0, k].item() == i] 
+            for i in instance.ligand_bond_index[0]
+        }
         
         return instance
 

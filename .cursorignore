@@ -11,3 +11,10 @@ data/test_python_script_name2id.pt
 data/test_python_script_processed.lmdb
 data/test_python_script_processed.lmdb-lock
 logs/
+data/To_Yunong/
+data/ligand_fragmentation_updated.py
+data/ligand_fragmentation_150frag.py
+data/split_by_name_small_frag_10_50cluster.pt
+data/split_by_name_small_frag_full_50cluster.pt
+test_finger_print.ipynb
+test_new_dataloader.ipynb
