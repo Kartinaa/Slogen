@@ -18,3 +18,7 @@ data/split_by_name_small_frag_10_50cluster.pt
 data/split_by_name_small_frag_full_50cluster.pt
 test_finger_print.ipynb
 test_new_dataloader.ipynb
+__pycache__/
+**/__pycache__/
+split_by_name_small_frag_full_1000cluster_no5971.pt
+ckpt/train_1000_2025_06_29__20_16_35/2340000.pt
