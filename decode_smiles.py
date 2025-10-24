@@ -160,7 +160,7 @@ def parse_args():
                         help='Temperature for sampling. Higher values increase randomness')
     
     # Output arguments
-    parser.add_argument('--output_file', type=str, default=None,
+    parser.add_argument('--output_folder', type=str, default='decode_latent_outputs',
                         help='Output file path for generated SMILES. If None, auto-generate based on num_smiles')
     
     return parser.parse_args()
@@ -198,10 +198,10 @@ def main():
     print(f"Generated {len(unique_smiles)} unique SMILES.")
 
     # Determine output file path
-    if args.output_file is None:
+    if args.output_folder is None:
         output_path = os.path.join(decoder.result_dir, f"generated_{args.num_smiles}_unique.smi")
     else:
-        output_path = args.output_file
+        output_path = os.path.join(args.output_folder, f"generated_{args.num_smiles}_unique.smi")
     
     # Save to .smi file
     with open(output_path, 'w') as f:
