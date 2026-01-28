@@ -5,171 +5,20 @@ import numpy as np
 from tqdm.auto import tqdm
 import shutil
 import logging
-import sys
-import yaml
-from addict import Dict
-import rdkit
 from rdkit import Chem
-from rdkit.Chem import AllChem
 from rdkit.Chem.MolStandardize import rdMolStandardize
 from datetime import datetime
 
-# Import from sample_letent.py
+# Import from sample_latent.py
 from utils.datasets import get_dataset
 from models.sample import *
 from utils.transforms import *
 from utils.misc import *
 from models.GnnPredictor import GNNPredictor
-from utils.protein_ligand import PDBProtein, parse_sdf_file
-from utils.data import ProteinLigandData, torchify_dict
+from utils.data import ProteinLigandData, torchify_dict, load_data
 
-# Import from decode_smiles.py
-from TransformerVAE.src.utils.path import make_result_dir
-from TransformerVAE.src.utils.logger import default_logger
-from TransformerVAE.src.utils.args import load_config as load_transformer_config
-from TransformerVAE.src.models import Model
-from TransformerVAE.src.process import get_process
-from TransformerVAE.src.datasets.tokenizer import VocabularyTokenizer
-
-
-def load_data(pocket_path: str, ligand_path: str) -> ProteinLigandData:
-    '''
-    Loads the protein and ligand data (parent fragment) from the given paths and returns a ProteinLigandData object.
-    '''
-    logger = logging.getLogger('sample')
-    logger.info(f'Loading protein from: {pocket_path}')
-    pocket_dict = PDBProtein(pocket_path).to_dict_atom()
-    logger.info(f'Loading ligand from: {ligand_path}')
-    ligand_dict = parse_sdf_file(ligand_path)
-    logger.info(f'Creating ProteinLigandData object...')
-    data = ProteinLigandData.from_protein_ligand_dicts(
-        protein_dict=torchify_dict(pocket_dict),
-        ligand_dict=torchify_dict(ligand_dict),
-    )
-    logger.info(f'Data loaded successfully. Protein atoms: {len(pocket_dict["element"])}, Ligand atoms: {len(ligand_dict["element"])}')
-    return data
-
-
-class SMILESDecoder:
-    def __init__(self, weight_dir="TransformerVAE/data/250000", config_dir="TransformerVAE/decoding", default_configs=['decode_config'], device=None):
-        """Initialize the SMILES decoder with model and configuration.
-        
-        Args:
-            weight_dir (str): Directory containing model weights
-            config_dir (str): Directory containing configuration files
-            default_configs (list): List of default config names
-            device (str): Device to run the model on ('cuda' or 'cpu')
-        """
-        # Set up sys.argv for load_config
-        original_argv = sys.argv.copy()
-        sys.argv = [sys.argv[0], f'--weight={weight_dir}']
-        
-        self.config = load_transformer_config(config_dir=config_dir, default_configs=default_configs)
-        
-        # Set up result directory and logger
-        self.result_dir = make_result_dir(**self.config.result_dir)
-        self.logger = default_logger(self.result_dir+"/log.txt", **self.config.logger)
-        
-        # Save config
-        with open(os.path.join(self.result_dir, "config.yaml"), 'w') as f:
-            yaml.dump(self.config.to_dict(), f, sort_keys=False)
-
-        # Set device
-        if device is None:
-            self.device = torch.device('cuda', index=self.config.gpuid or 0) \
-                if torch.cuda.is_available() else torch.device('cpu')
-        else:
-            self.device = torch.device(device)
-        self.logger.warning(f"DEVICE: {self.device}")
-        
-        # Initialize model
-        self.logger.info("Preparing model...")
-        self.model = Model(self.logger, **self.config.model)
-        self.model.load(path=weight_dir, strict=False)
-        self.model.to(self.device)
-        self.model.eval()
-        
-        # Get processes
-        self.processes = [get_process(**p) for p in self.config.processes]
-        
-        # Initialize tokenizer
-        with open(self.config.voc_file) as f:
-            self.tokenizer = VocabularyTokenizer(f.read().splitlines())
-        
-        # Restore original argv
-        sys.argv = original_argv
-
-    def decode_latent(self, latent_vector, latent_var=None, temperature=1.0):
-        """
-        Decode a single latent vector to SMILES.
-        Args:
-            latent_vector (numpy.ndarray): Mean vector of the latent space
-            latent_var (numpy.ndarray, optional): Variance vector of the latent space. If provided, 
-                                                reparameterization will be performed.
-            temperature (float, optional): Temperature for sampling. Higher values increase randomness.
-                                         Default is 1.0.
-            
-        Returns:
-            str: Decoded SMILES string
-        """
-        # Convert to tensor and add batch dimension
-        if latent_var is not None:
-            # Perform reparameterization: z = μ + σ * ε, where ε ~ N(0, I)
-            epsilon = np.random.randn(*latent_vector.shape)
-            latent_vector = latent_vector + np.sqrt(latent_var) * epsilon * temperature
-            
-        latent_tensor = torch.tensor(latent_vector, dtype=torch.float32).unsqueeze(0).to(self.device)
-        
-        # Create a batch dictionary
-        batch = {
-            'latent': latent_tensor,
-            'batch_size': 1  # Add batch_size for single sample
-        }
-        
-        # Process through model
-        with torch.no_grad():
-            self.model(batch, processes=self.processes)
-            tokens = batch['greedy'].cpu().numpy()[0]  # Get the output tokens from 'greedy' key
-            
-        # Convert tokens to SMILES
-        smiles = self.tokenizer.detokenize(tokens)
-        return smiles
-
-    def decode_latent_batch(self, latent_vectors, latent_vars=None, temperature=1.0):
-        """
-        Decode a batch of latent vectors to SMILES.
-        Args:
-            latent_vectors (numpy.ndarray): Array of mean vectors of the latent space
-            latent_vars (numpy.ndarray, optional): Array of variance vectors of the latent space. 
-                                                 If provided, reparameterization will be performed.
-            temperature (float, optional): Temperature for sampling. Higher values increase randomness.
-                                         Default is 1.0.
-            
-        Returns:
-            list: List of decoded SMILES strings
-        """
-        # Convert to tensor
-        if latent_vars is not None:
-            # Perform reparameterization: z = μ + σ * ε, where ε ~ N(0, I)
-            epsilon = np.random.randn(*latent_vectors.shape)
-            latent_vectors = latent_vectors + np.sqrt(latent_vars) * epsilon * temperature
-            
-        latent_tensor = torch.tensor(latent_vectors, dtype=torch.float32).to(self.device)
-        
-        # Create batch dictionary
-        batch = {
-            'latent': latent_tensor,
-            'batch_size': len(latent_vectors)  # Add batch_size for multiple samples
-        }
-        
-        # Process through model
-        with torch.no_grad():
-            self.model(batch, processes=self.processes)
-            tokens_list = batch['greedy'].cpu().numpy()  # Get the output tokens from 'greedy' key
-            
-        # Convert tokens to SMILES
-        smiles_list = [self.tokenizer.detokenize(tokens) for tokens in tokens_list]
-        return smiles_list
+# Import shared SMILES decoder
+from models.smiles_decoder import SMILESDecoder
 
 
 def sample_latent(args, logger):
@@ -193,16 +42,7 @@ def sample_latent(args, logger):
     
     # Prepare transforms
     logger.info('Initializing transforms...')
-    protein_featurizer = FeaturizeProteinAtom()
-    ligand_featurizer = FeaturizeLigandAtom()
-    composer = AtomComposer_no_mask(protein_featurizer.feature_dim, ligand_featurizer.feature_dim, 32)
-    transform = Compose([
-        RefineData(),
-        LigandCountNeighbors(),
-        protein_featurizer,
-        ligand_featurizer,
-        composer
-    ])
+    transform, protein_featurizer, ligand_featurizer = create_transform_pipeline(knn=32, use_mask=False)
     logger.info(f'Transform pipeline initialized with feature dimensions - Protein: {protein_featurizer.feature_dim}, Ligand: {ligand_featurizer.feature_dim}')
 
     # Load and transform data
@@ -212,7 +52,13 @@ def sample_latent(args, logger):
         logger.info('Applying transforms to data...')
         data = transform(data)
         ### Create a index indicating the dummy atom index in combined graph.
-        dummy_idx = torch.nonzero(data.ligand_dummy_label).view(-1)[0].item()
+        dummy_indices = torch.nonzero(data.ligand_dummy_label).view(-1)
+        if len(dummy_indices) == 0:
+            raise ValueError(
+                f"No dummy atom found in ligand. The ligand SDF file must contain a dummy atom (*) "
+                f"marking the connection/growth point. File: {args.ligand_path}"
+            )
+        dummy_idx = dummy_indices[0].item()
         data.idx_dummy_in_compose = torch.tensor(dummy_idx, dtype=torch.long)
         data = data.to(args.device)
         logger.info(f'Data successfully transformed and moved to device: {args.device}')

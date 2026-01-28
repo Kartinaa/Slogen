@@ -901,6 +901,39 @@ class FocalBuilder(object):
 
 
 
+def create_transform_pipeline(knn=32, use_mask=False):
+    """
+    Create the standard transform pipeline for protein-ligand data.
+
+    Args:
+        knn: Number of nearest neighbors for the KNN graph (default: 32)
+        use_mask: If True, use AtomComposer (with masking), else use AtomComposer_no_mask
+
+    Returns:
+        tuple: (transform, protein_featurizer, ligand_featurizer)
+            - transform: Composed transform pipeline
+            - protein_featurizer: FeaturizeProteinAtom instance (for accessing feature_dim)
+            - ligand_featurizer: FeaturizeLigandAtom instance (for accessing feature_dim)
+    """
+    protein_featurizer = FeaturizeProteinAtom()
+    ligand_featurizer = FeaturizeLigandAtom()
+
+    if use_mask:
+        composer = AtomComposer(protein_featurizer.feature_dim, ligand_featurizer.feature_dim, knn)
+    else:
+        composer = AtomComposer_no_mask(protein_featurizer.feature_dim, ligand_featurizer.feature_dim, knn)
+
+    transform = Compose([
+        RefineData(),
+        LigandCountNeighbors(),
+        protein_featurizer,
+        ligand_featurizer,
+        composer
+    ])
+
+    return transform, protein_featurizer, ligand_featurizer
+
+
 class EdgeSample(object):
 
     def __init__(self, cfg, num_bond_types=3):

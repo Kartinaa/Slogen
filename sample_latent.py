@@ -11,25 +11,7 @@ from models.sample import *
 from utils.transforms import *
 from utils.misc import *
 from models.GnnPredictor import GNNPredictor
-from utils.protein_ligand import PDBProtein, parse_sdf_file
-from utils.data import ProteinLigandData, torchify_dict
-
-def load_data(pocket_path: str, ligand_path: str) -> ProteinLigandData:
-    '''
-    Loads the protein and ligand data (parent fragment) from the given paths and returns a ProteinLigandData object.
-    '''
-    logger = logging.getLogger('sample')
-    logger.info(f'Loading protein from: {pocket_path}')
-    pocket_dict = PDBProtein(pocket_path).to_dict_atom()
-    logger.info(f'Loading ligand from: {ligand_path}')
-    ligand_dict = parse_sdf_file(ligand_path)
-    logger.info(f'Creating ProteinLigandData object...')
-    data = ProteinLigandData.from_protein_ligand_dicts(
-        protein_dict=torchify_dict(pocket_dict),
-        ligand_dict=torchify_dict(ligand_dict),
-    )
-    logger.info(f'Data loaded successfully. Protein atoms: {len(pocket_dict["element"])}, Ligand atoms: {len(ligand_dict["element"])}')
-    return data
+from utils.data import ProteinLigandData, torchify_dict, load_data
 
 
 def main():
@@ -74,19 +56,11 @@ def main():
     shutil.copyfile(args.ligand_path, os.path.join(log_dir, os.path.basename(args.ligand_path)))
     shutil.copyfile(args.checkpoint, os.path.join(log_dir, os.path.basename(args.checkpoint)))
     gt_file_name = args.ligand_path.replace("with_dummy.sdf", "gt.sdf")
-    shutil.copyfile(gt_file_name, os.path.join(log_dir, os.path.basename(gt_file_name)))
+    if os.path.exists(gt_file_name):
+        shutil.copyfile(gt_file_name, os.path.join(log_dir, os.path.basename(gt_file_name)))
     # Prepare transforms
     logger.info('Initializing transforms...')
-    protein_featurizer = FeaturizeProteinAtom()
-    ligand_featurizer = FeaturizeLigandAtom()
-    composer = AtomComposer_no_mask(protein_featurizer.feature_dim, ligand_featurizer.feature_dim, 32)
-    transform = Compose([
-        RefineData(),
-        LigandCountNeighbors(),
-        protein_featurizer,
-        ligand_featurizer,
-        composer
-    ])
+    transform, protein_featurizer, ligand_featurizer = create_transform_pipeline(knn=32, use_mask=False)
     logger.info(f'Transform pipeline initialized with feature dimensions - Protein: {protein_featurizer.feature_dim}, Ligand: {ligand_featurizer.feature_dim}')
 
     # Load and transform data
@@ -96,7 +70,13 @@ def main():
         logger.info('Applying transforms to data...')
         data = transform(data)
         ### Create a index indicating the dummy atom index in combined graph.
-        dummy_idx = torch.nonzero(data.ligand_dummy_label).view(-1)[0].item()
+        dummy_indices = torch.nonzero(data.ligand_dummy_label).view(-1)
+        if len(dummy_indices) == 0:
+            raise ValueError(
+                f"No dummy atom found in ligand. The ligand SDF file must contain a dummy atom (*) "
+                f"marking the connection/growth point. File: {args.ligand_path}"
+            )
+        dummy_idx = dummy_indices[0].item()
         data.idx_dummy_in_compose = torch.tensor(dummy_idx, dtype=torch.long)
         data = data.to(args.device)
         logger.info(f'Data successfully transformed and moved to device: {args.device}')

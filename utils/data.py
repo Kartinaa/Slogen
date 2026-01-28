@@ -1,9 +1,12 @@
 import copy
+import logging
 import torch
 import numpy as np
 # from torch_geometric.data import Data, DataLoader, Batch
 from torch_geometric.data import Data, Batch
 from torch_geometric.loader import DataLoader
+
+from .protein_ligand import PDBProtein, parse_sdf_file
 
 FOLLOW_BATCH = [] #['protein_element', 'ligand_context_element', 'pos_real', 'pos_fake']
 
@@ -135,4 +138,28 @@ def torchify_dict(data):
             output[k] = v
     return output
 
-    
+
+def load_data(pocket_path: str, ligand_path: str) -> ProteinLigandData:
+    '''
+    Loads the protein and ligand data (parent fragment) from the given paths
+    and returns a ProteinLigandData object.
+
+    Args:
+        pocket_path: Path to the protein PDB file (pocket residues within 6A of ligand)
+        ligand_path: Path to the ligand SDF file (parent fragment with dummy atom)
+
+    Returns:
+        ProteinLigandData object containing protein and ligand information
+    '''
+    logger = logging.getLogger('sample')
+    logger.info(f'Loading protein from: {pocket_path}')
+    pocket_dict = PDBProtein(pocket_path).to_dict_atom()
+    logger.info(f'Loading ligand from: {ligand_path}')
+    ligand_dict = parse_sdf_file(ligand_path)
+    logger.info(f'Creating ProteinLigandData object...')
+    data = ProteinLigandData.from_protein_ligand_dicts(
+        protein_dict=torchify_dict(pocket_dict),
+        ligand_dict=torchify_dict(ligand_dict),
+    )
+    logger.info(f'Data loaded successfully. Protein atoms: {len(pocket_dict["element"])}, Ligand atoms: {len(ligand_dict["element"])}')
+    return data

@@ -44,7 +44,7 @@ class PocketLigandPairDataset(Dataset):
         assert self.db is None, 'A connection has already been opened.'
         self.db = lmdb.open(
             self.processed_path,
-            map_size=1000*(1024*1024*1024),   # 100GB
+            map_size=1000*(1024*1024*1024),   # 1TB
             create=False,
             subdir=False,
             readonly=True,
@@ -70,7 +70,7 @@ class PocketLigandPairDataset(Dataset):
         '''
         db = lmdb.open(
             self.processed_path,
-            map_size=1000*(1024*1024*1024),   # 10GB
+            map_size=1000*(1024*1024*1024),   # 1TB
             create=True, # If not exists, create.
             subdir=False,
             readonly=False, # Writable
@@ -164,14 +164,22 @@ class PocketLigandPairDataset(Dataset):
         except Exception as e:
             print(f"Error processing file {output_sdf}: {str(e)}")
             # Return zero tensors of appropriate shape if encoding fails
-            mu = torch.zeros(512, dtype=torch.float)  # Adjust size as needed
-            var = torch.ones(512, dtype=torch.float)  # Adjust size as needed
+            # Use encoder's latent dimension if available, otherwise default to 512
+            latent_dim = getattr(self.smiles_encoder, 'latent_dim', 512)
+            mu = torch.zeros(latent_dim, dtype=torch.float)
+            var = torch.ones(latent_dim, dtype=torch.float)
         
         assert data.protein_pos.size(0) > 0
         if self.transform is not None:
             data = self.transform(data)
         ### Create a index indicating the dummy atom index in combined graph.
-        dummy_idx = torch.nonzero(data.ligand_dummy_label).view(-1)[0].item()
+        dummy_indices = torch.nonzero(data.ligand_dummy_label).view(-1)
+        if len(dummy_indices) == 0:
+            raise ValueError(
+                f"No dummy atom found in ligand. The ligand SDF file must contain a dummy atom (*) "
+                f"marking the connection/growth point. File: {data.training_frag_filename}"
+            )
+        dummy_idx = dummy_indices[0].item()
         data.idx_dummy_in_compose = torch.tensor(dummy_idx, dtype=torch.long)
         
         # Remove unnecessary attributes for memory efficiency

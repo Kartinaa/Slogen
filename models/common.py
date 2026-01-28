@@ -117,8 +117,8 @@ def embed_compose(compose_feature, compose_pos, idx_ligand, idx_protein,
     
     ### Initialize the embeddings for the compose graph using the size of compose_pos, which contains atoms from both ligand
     ### and protein.
-    h_sca = torch.zeros([len(compose_pos), emb_dim[0]],).to(h_ligand[0]) ### Move to the same device as h_ligand[0]
-    h_vec = torch.zeros([len(compose_pos), emb_dim[1], 3],).to(h_ligand[1]) ### Move to the same device as h_ligand[1]
+    h_sca = torch.zeros([len(compose_pos), emb_dim[0]], device=h_ligand[0].device, dtype=h_ligand[0].dtype)
+    h_vec = torch.zeros([len(compose_pos), emb_dim[1], 3], device=h_ligand[1].device, dtype=h_ligand[1].dtype)
     h_sca[idx_ligand], h_sca[idx_protein] = h_ligand[0], h_protein[0]
     h_vec[idx_ligand], h_vec[idx_protein] = h_ligand[1], h_protein[1]
     return [h_sca, h_vec]
